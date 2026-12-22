@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi Biblia</title>
+<meta name="description" content="Mi Biblia: lectura, estudio y plan anual de la Biblia Reina-Valera 1909. Buscador avanzado, referencias cruzadas, lectura por voz, favoritos, notas y tarjetas para compartir. Funciona sin servidor.">
+<meta name="theme-color" content="#F8F5EE">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mi Biblia">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231B2A4A'/%3E%3Cpath d='M14 20c6-3 12-3 18 1 6-4 12-4 18-1v26c-6-3-12-3-18 1-6-4-12-4-18-1z' fill='none' stroke='%23D9B26B' stroke-width='3.5' stroke-linejoin='round'/%3E%3Cpath d='M32 21v26' stroke='%23D9B26B' stroke-width='3.5'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Figtree:wght@400;500;600;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;1,7..72,400&display=swap">
+<style>
+/*STYLES*/
+.splash{position:fixed;inset:0;display:grid;place-items:center;background:#F8F5EE;color:#1B2A4A;font:600 1.4rem/1 'Cormorant Garamond',Georgia,serif;letter-spacing:.2em}
+.splash i{display:block;margin:18px auto 0;width:42px;height:3px;border-radius:3px;background:linear-gradient(90deg,#D9B26B,#B8893B);animation:sp 1.2s ease-in-out infinite}
+@keyframes sp{50%{transform:scaleX(.3)}}
+</style>
+</head>
+<body>
+<div id="app"><div class="splash"><div>MI BIBLIA<i></i></div></div></div>
+<noscript><p style="padding:2rem">Mi Biblia necesita JavaScript.</p></noscript>
+<!-- Base de datos bíblica: Reina-Valera 1909 (B: libros, T: texto [libro][capítulo][versículo], XR: referencias cruzadas) -->
+<script>/*DATA*/</script>
+/*SCRIPTS*/
+<script>if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
+</body>
+</html>
