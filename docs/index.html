@@ -1376,12 +1376,25 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
     return out;
   }
 
+  /** Prepara el texto para la voz sin alterar el texto mostrado:
+      - la RV 1909 escribe la preposición y conjunciones con tilde («á», «é», «ó», «ú»);
+        algunas voces las leen como «a con acento»: se envían sin tilde.
+      - palabras en MAYÚSCULAS al inicio de capítulo («JEHOVÁ», «EN») se pasan a
+        minúsculas para que no se deletreen. */
+  const LONE = { 'á': 'a', 'Á': 'A', 'é': 'e', 'É': 'E', 'ó': 'o', 'Ó': 'O', 'ú': 'u', 'Ú': 'U' };
+  function speechText(t) {
+    return String(t)
+      .replace(/(^|[^\p{L}])([áÁéÉóÓúÚ])(?=[^\p{L}]|$)/gu, (m, a, v) => a + LONE[v])
+      .replace(/\p{Lu}{2,}/gu, w => w.charAt(0) + w.slice(1).toLowerCase())
+      .replace(/\bJehova\b/g, 'Jehová'); // en mayúsculas la RV 1909 omite la tilde
+  }
+
   function verseText(i) {
     const [b, c, v] = Bi.dec(S.queue[i]);
     const prev = i > 0 ? Bi.dec(S.queue[i - 1]) : null;
     const t = Bi.text(b, c, v) || '';
     const intro = (!prev || prev[0] !== b || prev[1] !== c) ? `${Bi.name(b)}, capítulo ${c}. ` : '';
-    return intro + t;
+    return speechText(intro + t);
   }
 
   function speakIndex(i) {
@@ -1433,7 +1446,7 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
   }
 
   const TTS = {
-    supported, voices, chunks,
+    supported, voices, chunks, speechText,
     on(f) { ev.add(f); return () => ev.delete(f); },
     get: snapshot,
     configure({ rate, voiceName, preferSpanish } = {}) {
@@ -1488,7 +1501,7 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
     test(text) {
       if (!supported()) return false;
       TTS.stop();
-      const u = new SpeechSynthesisUtterance(text || 'Jehová es mi pastor; nada me faltará.');
+      const u = new SpeechSynthesisUtterance(speechText(text || 'JEHOVÁ es mi pastor; nada me faltará. Y dijo á Moisés: Vé á Faraón.'));
       const vo = pickVoice(); u.lang = vo ? vo.lang : 'es-ES'; if (vo) u.voice = vo; u.rate = S.rate;
       synth().speak(u); return true;
     }
