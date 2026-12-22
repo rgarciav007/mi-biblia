@@ -275,7 +275,7 @@
           <button class="iconbtn" data-act="prev" ${prev ? '' : 'disabled'} aria-label="Capítulo anterior" title="Capítulo anterior">${icon('chev-l')}</button>
           <button class="iconbtn" data-act="next" ${next ? '' : 'disabled'} aria-label="Capítulo siguiente" title="Capítulo siguiente">${icon('chev-r')}</button>
           <span class="spacer"></span>
-          <button class="iconbtn" data-act="listen" aria-label="Escuchar el pasaje" title="Escuchar">${icon('speaker')}</button>
+          <button class="listen-btn" data-act="listen" aria-label="Escuchar el pasaje" title="Escuchar el pasaje en voz alta">${icon('speaker')}<span>Escuchar</span></button>
           <button class="iconbtn" data-act="display" aria-label="Presentación del texto" title="Presentación">${icon('type')}</button>
           <button class="iconbtn hide-s ${chapFav() ? 'on' : ''}" data-act="favch" aria-label="Guardar pasaje en favoritos" title="Guardar pasaje">${icon(chapFav() ? 'bookmark-f' : 'bookmark')}</button>
           <button class="iconbtn hide-s" data-act="focus" aria-label="Modo lectura" title="Modo lectura">${icon(document.body.classList.contains('focus') ? 'focus-x' : 'focus')}</button>
@@ -431,6 +431,12 @@
     // --- Voz: resaltar el versículo que se lee ---
     function markSpeaking() {
       const s = T.get();
+      const lb = $('[data-act=listen]', el);
+      if (lb) {
+        const mine = s.state !== 'idle' && s.meta && s.meta.path === pathStr;
+        const st = !mine ? ['speaker', 'Escuchar'] : s.state === 'playing' ? ['pause', 'Pausar'] : ['play', 'Continuar'];
+        if (lb.dataset.st !== st[1]) { lb.innerHTML = icon(st[0]) + '<span>' + st[1] + '</span>'; lb.dataset.st = st[1]; lb.classList.toggle('on', mine); }
+      }
       $$('.v.speaking', el).forEach(x => x.classList.remove('speaking'));
       if (s.state === 'idle' || !s.key) return;
       const v = $(`.v[data-k="${s.key}"]`, el);

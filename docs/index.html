@@ -201,6 +201,10 @@ textarea.input{height:auto;min-height:110px;padding:10px 12px;line-height:1.5;re
 .qsel select{height:38px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:500 .9rem var(--sans);padding:0 8px;min-width:0;width:100%}
 .qsel select:disabled{opacity:.45}
 body.focus .qsel{display:none}
+.listen-btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 18px 0 14px;border-radius:14px;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:.95rem;box-shadow:var(--shadow-1);flex:none;transition:filter .15s,transform .08s}
+.listen-btn:hover{filter:brightness(1.1)}.listen-btn:active{transform:scale(.97)}
+.listen-btn .ic{width:22px;height:22px}
+.listen-btn.on{background:linear-gradient(135deg,#E2C383,#B8893B);color:#1B2A4A}
 .page{background:var(--surface);border:1px solid var(--line);border-radius:26px;padding:44px 56px 36px;box-shadow:var(--shadow-1);margin-top:6px}
 .banner{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:14px;background:var(--gold-soft);color:var(--ink);margin-bottom:22px;font-size:.9rem}
 .banner b{font-weight:700}
@@ -359,7 +363,7 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
   .topbar{padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top,0px))}
   .topbar .m-brand{display:flex;align-items:center;gap:10px}
   .topbar .m-brand .mark{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:linear-gradient(145deg,#E7C987,#B8893B);color:#1B2A4A}
-  .topbar .m-brand b{font:600 1.18rem var(--display);letter-spacing:.14em}
+  .topbar .m-brand b{font:600 1.18rem var(--display);letter-spacing:.14em;white-space:nowrap}
   .gsearch{display:none}
   #view{padding:4px 14px calc(var(--tab-h) + 110px + var(--safe-b))}
   .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:50;height:calc(var(--tab-h) + var(--safe-b));padding-bottom:var(--safe-b);background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(12px);border-top:1px solid var(--line)}
@@ -398,6 +402,10 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
 }
 @media (max-width:420px){
   .rtool .hide-s{display:none}
+  .rtool{gap:2px}
+  .rtool .pick{padding:0 10px;font-size:.95rem}
+  .rtool .iconbtn{width:36px}
+  .listen-btn{padding:0 12px 0 10px;font-size:.88rem;gap:6px}
   .verses.lines .v{padding:3px 6px;margin:0 -6px 2px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
@@ -2315,7 +2323,7 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
           <button class="iconbtn" data-act="prev" ${prev ? '' : 'disabled'} aria-label="Capítulo anterior" title="Capítulo anterior">${icon('chev-l')}</button>
           <button class="iconbtn" data-act="next" ${next ? '' : 'disabled'} aria-label="Capítulo siguiente" title="Capítulo siguiente">${icon('chev-r')}</button>
           <span class="spacer"></span>
-          <button class="iconbtn" data-act="listen" aria-label="Escuchar el pasaje" title="Escuchar">${icon('speaker')}</button>
+          <button class="listen-btn" data-act="listen" aria-label="Escuchar el pasaje" title="Escuchar el pasaje en voz alta">${icon('speaker')}<span>Escuchar</span></button>
           <button class="iconbtn" data-act="display" aria-label="Presentación del texto" title="Presentación">${icon('type')}</button>
           <button class="iconbtn hide-s ${chapFav() ? 'on' : ''}" data-act="favch" aria-label="Guardar pasaje en favoritos" title="Guardar pasaje">${icon(chapFav() ? 'bookmark-f' : 'bookmark')}</button>
           <button class="iconbtn hide-s" data-act="focus" aria-label="Modo lectura" title="Modo lectura">${icon(document.body.classList.contains('focus') ? 'focus-x' : 'focus')}</button>
@@ -2471,6 +2479,12 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
     // --- Voz: resaltar el versículo que se lee ---
     function markSpeaking() {
       const s = T.get();
+      const lb = $('[data-act=listen]', el);
+      if (lb) {
+        const mine = s.state !== 'idle' && s.meta && s.meta.path === pathStr;
+        const st = !mine ? ['speaker', 'Escuchar'] : s.state === 'playing' ? ['pause', 'Pausar'] : ['play', 'Continuar'];
+        if (lb.dataset.st !== st[1]) { lb.innerHTML = icon(st[0]) + '<span>' + st[1] + '</span>'; lb.dataset.st = st[1]; lb.classList.toggle('on', mine); }
+      }
       $$('.v.speaking', el).forEach(x => x.classList.remove('speaking'));
       if (s.state === 'idle' || !s.key) return;
       const v = $(`.v[data-k="${s.key}"]`, el);
