@@ -421,6 +421,11 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
 .tabbar a.dot::before{content:"";position:absolute;width:9px;height:9px;border-radius:50%;background:#E5484D;transform:translate(11px,-13px);box-shadow:0 0 0 2px var(--surface)}
 .newpill{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:99px;background:#E5484D;color:#fff;font-size:.66rem;letter-spacing:.06em;vertical-align:1px;animation:pulse 2s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 6px rgba(229,72,77,0)}0%{box-shadow:0 0 0 0 rgba(229,72,77,.5)}}
+/* Búsqueda por significado */
+.notice{display:flex;gap:8px;align-items:flex-start;padding:10px 14px;border-radius:12px;background:var(--gold-soft,rgba(196,154,60,.12));border:1px solid var(--line-2);font-size:.92rem}
+.notice svg{flex:none;margin-top:2px}
+.relbox{border-left:4px solid var(--gold)}
+.relbox b{display:inline-flex;align-items:center;gap:6px}
 
 .splash{position:fixed;inset:0;display:grid;place-items:center;background:#F8F5EE;color:#1B2A4A;font:600 1.4rem/1 'Cormorant Garamond',Georgia,serif;letter-spacing:.2em}
 .splash i{display:block;margin:18px auto 0;width:42px;height:3px;border-radius:3px;background:linear-gradient(90deg,#D9B26B,#B8893B);animation:sp 1.2s ease-in-out infinite}
@@ -893,6 +898,218 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
   }
 
   MB.Search = { search, highlight, index, terms };
+})(globalThis.MB);
+</script>
+<script>/* ===== 04b-concepts.js ===== */
+/* ============================================================
+   MÓDULO: BÚSQUEDA POR SIGNIFICADO
+   Cuando una palabra no aparece (o aparece poco) en la RV 1909,
+   se buscan palabras relacionadas:
+   1. Diccionario de conceptos: palabras actuales → vocabulario
+      bíblico (p. ej. «enojo» → ira, enojo, furor, saña, cólera…).
+      «*» = cualquier palabra que empiece así; sin «*» = palabra exacta.
+   2. Palabras parecidas: corrige errores de escritura comparando con
+      el vocabulario real de la Biblia (distancia de edición).
+   3. Temas del catálogo relacionados.
+   ============================================================ */
+(function (MB) {
+  'use strict';
+  const Bi = MB.Bible;
+  // [palabras que activan el concepto], [términos de búsqueda], tema relacionado
+  const C = [
+    ['Enojo e ira', 'enojo enojado enojada enojarse enojar enfado enfadado enojon coraje rabia colera ira molestia molesto irritado furia bronca', 'ira iras enoj* furor cólera indign* aira* furi*', 'paciencia'],
+    ['Tristeza', 'tristeza triste depresion deprimido deprimida llanto llorar melancolia pena desanimo desanimado', 'trist* llor* lágrima* angusti* aflic* gemi* gemido* dolor* congoj* abat*', 'consuelo'],
+    ['Miedo y temor', 'miedo temor susto panico terror asustado miedoso fobia', 'temor teme* temí* temer* temie* mied* espant* pavor terror* desmay*', 'confianza'],
+    ['Ansiedad y preocupación', 'ansiedad ansioso ansiosa preocupacion preocupado estres estresado nervios nervioso inquietud angustia afan', 'afan* congoj* solicitud cuidado* turb* inquiet* angusti*', 'ansiedad'],
+    ['Soledad', 'soledad solo sola abandonado abandono aislado desamparado', 'solo sola desampar* olvid* huérfano* viuda*', 'consuelo'],
+    ['Perdón', 'perdon perdonar disculpa disculpar reconciliacion reconciliar arrepentimiento arrepentirse', 'perdon* remisión reconcili* arrepent* misericord*', 'perdon'],
+    ['Amor', 'amor cariño querer amar afecto ternura', 'amor amar ama amad* amó amaba* amas amamos caridad querid* misericord*', 'amor'],
+    ['Odio y rencor', 'odio rencor resentimiento venganza vengarse aborrecer', 'aborrec* odi* rencor veng* malicia', 'perdon'],
+    ['Envidia y celos', 'envidia celos celoso envidioso codicia codiciar', 'envidi* celo* codici*', ''],
+    ['Orgullo y humildad', 'orgullo orgulloso soberbia vanidad arrogancia humildad humilde ego', 'soberbi* altiv* humild* humill* vanidad jactan* arrogan*', ''],
+    ['Mentira y verdad', 'mentira mentir mentiroso engaño engañar falsedad honestidad honesto verdad sinceridad', 'mentir* mentira* engañ* falso* verdad* fiel* lisonj*', ''],
+    ['Fe y confianza', 'fe creer confianza confiar seguridad', 'fe cree* creer* creí* creyó crey* confi*', 'fe'],
+    ['Esperanza', 'esperanza esperar ilusion optimismo futuro', 'esperanza esper* aguard*', 'esperanza'],
+    ['Paz y calma', 'paz calma tranquilidad sosiego serenidad descanso reposo relajarse', 'paz reposo repos* descans* sosieg* quiet*', 'paz'],
+    ['Alegría', 'alegria feliz felicidad contento gozo celebrar animo', 'gozo goz* alegr* regocij* contentamiento bienaventurad*', 'gozo'],
+    ['Gratitud', 'gratitud agradecer agradecimiento gracias', 'gracias alab* bendec* bendig*', 'gratitud'],
+    ['Oración', 'oracion orar rezar pedir suplica plegaria clamor', 'orad orar ora oró oración* oraba* ruego rog* suplic* clam* invoc*', 'oracion'],
+    ['Sabiduría', 'sabiduria sabio inteligencia consejo decision decidir discernimiento conocimiento', 'sabidur* sabio* inteligen* entendim* prudencia consejo*', 'sabiduria'],
+    ['Fortaleza y valentía', 'fuerza fortaleza valor valentia coraje animo debilidad cansancio cansado agotado', 'fortal* fuerza* esfuerz* valient* cansad* flaqueza', 'fortaleza'],
+    ['Paciencia', 'paciencia paciente esperar calma tolerancia', 'pacien* sufrid* espera* longanimidad toleranc*', 'paciencia'],
+    ['Salud y sanidad', 'salud enfermedad enfermo enferma sanar sanidad sanacion curar cura medico dolor hospital', 'sana* sanar* sanó sanidad sane* enferm* cura* curó médico* dolencia* llaga*', ''],
+    ['Muerte y duelo', 'muerte morir duelo luto fallecimiento difunto funeral perdida', 'muert* muer* sepul* llant* resurrec* duelo luto', 'consuelo'],
+    ['Vida eterna y cielo', 'cielo paraiso eternidad vida eterna salvacion', 'cielo* eterna* paraíso resurrec* salva*', 'salvacion'],
+    ['Pecado y tentación', 'pecado pecar tentacion tentar vicio adiccion culpa', 'pecad* tentac* tent* iniquidad* culpa* transgres*', 'perdon'],
+    ['Familia', 'familia hogar casa parientes', 'casa familia* padre* madre* hijo* herman*', 'familia'],
+    ['Matrimonio', 'matrimonio esposo esposa casarse boda marido pareja novio novia', 'matrimonio marido* mujer* esposa* despos* bodas', 'matrimonio'],
+    ['Hijos y crianza', 'hijos niños niño crianza criar educar padres', 'hijo* niño* muchach* instru* enseñ* castig*', 'familia'],
+    ['Amistad', 'amistad amigo amigos compañero', 'amig* compañer* prójimo', ''],
+    ['Trabajo', 'trabajo trabajar empleo oficio esfuerzo pereza perezoso flojo', 'trabaj* obra* labor* perez* negligente* diligen*', ''],
+    ['Dinero y riqueza', 'dinero riqueza rico pobreza pobre deuda deudas ahorro prosperidad economia', 'rique* rico* pobre* plata oro dinero* deud* prest* tesor*', ''],
+    ['Generosidad', 'generosidad dar donar ofrenda diezmo caridad ayudar', 'dar dad dádiva* ofrend* diezm* limosna* liberal*', ''],
+    ['Justicia', 'justicia injusticia juicio juez ley derechos', 'justici* justo* juicio* juez* derecho* equidad', ''],
+    ['Obediencia', 'obediencia obedecer mandamiento mandamientos rebeldia', 'obedec* obedien* mandamient* rebel*', ''],
+    ['Humildad y servicio', 'servir servicio servidor ayudar humildad', 'serv* sierv* ministr*', ''],
+    ['Guía y dirección', 'direccion guia camino rumbo proposito destino plan voluntad', 'camino* sendero* sendas guiar* encamin* voluntad', 'guia'],
+    ['Protección', 'proteccion proteger refugio amparo cuidado seguridad peligro', 'ampar* refugio* escudo* guard* defens* libra* libró librar*', 'confianza'],
+    ['Provisión', 'provision necesidad sustento comida pan hambre', 'pan sustent* proveer* hambre* necesidad*', 'confianza'],
+    ['Consuelo', 'consuelo consolar animar alivio', 'consol* consuel* alivi* confort*', 'consuelo'],
+    ['Juventud', 'juventud joven jovenes adolescente', 'joven* juventud mancebo* mozo*', ''],
+    ['Vejez', 'vejez anciano ancianos abuelo abuela viejo', 'vejez anciano* viej* canas', ''],
+    ['Palabras y lengua', 'chisme chismes hablar lengua palabras critica murmurar insulto', 'lengua* labio* murmur* palabra* chism* maldec*', ''],
+    ['Fidelidad', 'fidelidad fiel lealtad leal infidelidad traicion', 'fiel* fidelidad leal* adulter* traici*', ''],
+    ['Sexualidad y pureza', 'pureza sexo sexual castidad lujuria tentacion', 'pureza limpi* castid* fornicac* lascivia* concupiscen*', ''],
+    ['Alcohol y vicios', 'alcohol borrachera borracho vino vicio adiccion drogas', 'vino embriag* borrach* sidra', ''],
+    ['Gobierno y autoridades', 'gobierno autoridad autoridades rey politica presidente', 'autoridad* potestad* rey reyes gobern* príncipe*', ''],
+    ['Naturaleza y creación', 'naturaleza creacion universo mundo animales planeta', 'creación crió tierra cielos mar mares animal* bestia*', ''],
+    ['Espíritu Santo', 'espiritu santo dones carismas', 'espíritu', ''],
+    ['Jesús', 'jesus cristo mesias salvador', 'jesús cristo* mesías salvador', 'salvacion'],
+    ['Gracia y misericordia', 'gracia misericordia compasion bondad clemencia', 'gracia misericord* clemen* piedad compasi* benign*', ''],
+    ['Iglesia y comunidad', 'iglesia comunidad congregacion hermanos fieles', 'iglesia* congregac* herman* santos', ''],
+    ['Alabanza y adoración', 'alabanza adoracion adorar cantar musica', 'alab* adora* adoró cántico* cantad* salmo* gloria*', 'gratitud'],
+    ['Ayuno', 'ayuno ayunar', 'ayun*', ''],
+    ['Bautismo', 'bautismo bautizar', 'bautiz* bautism*', ''],
+    ['Arrepentimiento', 'arrepentimiento conversion cambiar convertirse', 'arrepent* convert* convirt*', 'perdon'],
+    ['Persecución y sufrimiento', 'sufrimiento sufrir persecucion problemas dificultades prueba pruebas crisis', 'tribulac* aflicc* persec* prueba* padec* angusti*', 'paciencia'],
+    ['Victoria', 'victoria exito triunfo ganar vencer', 'victoria venc* triunf*', 'fortaleza'],
+    ['Bendición', 'bendicion bendecir prosperidad', 'bendic* bendec* bendit* prosper*', ''],
+    ['Diezmo y ofrenda', 'diezmo diezmos ofrenda ofrendas', 'diezm* ofrend* primicia*', ''],
+    ['Ángeles', 'angel angeles', 'ángel*', ''],
+    ['Fin de los tiempos', 'apocalipsis fin del mundo segunda venida juicio final', 'venida postrer* juicio fin', '']
+  ];
+  const norm = Bi.norm;
+  let IDXC = null;
+  function index() {
+    if (IDXC) return IDXC;
+    IDXC = new Map();
+    C.forEach(([name, keys, terms, topic]) => {
+      const c = { name, terms: terms.split(/\s+/).filter(Boolean), topic };
+      norm(keys).split(/\s+/).forEach(k => { if (!IDXC.has(k)) IDXC.set(k, []); IDXC.get(k).push(c); });
+    });
+    return IDXC;
+  }
+  // Raíz sencilla para comparar plurales y femeninos: enojada → enoj
+  const stem = w => w.replace(/(amente|aciones|acion|mente|ados|adas|ado|ada|idos|idas|ido|ida|es|os|as|a|o|e|s)$/, '') || w;
+
+  /** Conceptos que coinciden con la consulta (palabra exacta o misma raíz) */
+  function concepts(q) {
+    const I = index(), out = [];
+    const ws = MB.Search.terms(q);
+    const keys = [ws.join(' '), ...ws];
+    for (const w of keys) {
+      for (const [k, cs] of I) if (k === w || (w.length >= 4 && stem(k) === stem(w) && stem(w).length >= 3)) cs.forEach(c => { if (!out.includes(c)) out.push(c); });
+    }
+    return out;
+  }
+
+  // Vocabulario real del texto (para palabras parecidas)
+  let VOC = null;
+  function vocab() {
+    if (VOC) return VOC;
+    const m = new Map();
+    for (const t of MB.Search.index()) for (const w of t.split(' ')) if (w.length > 2) m.set(w, (m.get(w) || 0) + 1);
+    VOC = m; return VOC;
+  }
+  // Forma con acentos de cada palabra (para mostrarla tal como aparece en la Biblia)
+  let ORIG = null;
+  function pretty(w) {
+    if (!ORIG) {
+      ORIG = new Map();
+      const F = Bi.flatIndex();
+      for (let p = 0; p < F.size; p++) for (const t of (Bi.text(F.B[p], F.C[p], F.V[p]) || '').toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+        const k = norm(t); if (k && (!ORIG.has(k) || t === k)) ORIG.set(k, t);
+      }
+    }
+    return ORIG.get(w) || w;
+  }
+  function lev(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i]; let best = i;
+      for (let j = 1; j <= b.length; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (cur[j] < best) best = cur[j];
+      }
+      if (best > max) return max + 1;
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  /** Palabras de la Biblia parecidas a una palabra que no aparece */
+  function similar(word, n = 6) {
+    const w = norm(word), V = vocab();
+    if (V.has(w) || w.length < 3) return [];
+    const max = w.length <= 5 ? 1 : 2, out = [];
+    for (const [v, f] of V) {
+      if (v[0] !== w[0] && max < 2) continue;
+      const d = lev(w, v, max);
+      if (d <= max) out.push([v, d, f]);
+      else if (w.length >= 5 && v.startsWith(stem(w)) && stem(w).length >= 4) out.push([v, max, f]);
+    }
+    return out.sort((a, b) => a[1] - b[1] || b[2] - a[2]).slice(0, n).map(x => x[0]);
+  }
+
+  /** Busca versículos con cualquiera de los términos («*» = empieza por) */
+  function searchTerms(terms, opt = {}) {
+    const I = MB.Search.index(), F = Bi.flatIndex();
+    const needles = terms.map(t => { const n = norm(t); return n.endsWith('*') ? ' ' + n.slice(0, -1) : ' ' + n + ' '; });
+    const lo = opt.testament === 'NT' ? F.bookStart[39] : 0, hi = opt.testament === 'AT' ? F.bookStart[39] : F.size;
+    const res = [], hits = new Map();
+    for (let p = lo; p < hi; p++) {
+      let s = 0;
+      for (const n of needles) if (I[p].includes(n)) s++;
+      if (s) { res.push(p); hits.set(p, s); }
+    }
+    // Primero los versículos que reúnen más términos relacionados
+    res.sort((a, b) => hits.get(b) - hits.get(a) || a - b);
+    return res;
+  }
+  /** Palabras que hay que resaltar para una lista de términos */
+  /** Resalta en el texto original solo palabras completas o inicios de palabra */
+  function highlight(text, terms, escHtml) {
+    const n = norm(text);
+    if (n.length !== text.length) return escHtml(text);
+    const marks = new Uint8Array(text.length), isL = ch => /[a-z0-9ñ]/.test(ch || '');
+    for (const t of terms) {
+      const nt = norm(t), pre = nt.endsWith('*'), w = pre ? nt.slice(0, -1) : nt;
+      let i = -1;
+      while ((i = n.indexOf(w, i + 1)) >= 0) {
+        if (isL(n[i - 1])) continue;
+        let e = i + w.length;
+        if (pre) { while (isL(n[e])) e++; } else if (isL(n[e])) continue;
+        marks.fill(1, i, e);
+      }
+    }
+    let out = '', open = false;
+    for (let i = 0; i < text.length; i++) {
+      if (marks[i] && !open) { out += '<mark>'; open = true; }
+      if (!marks[i] && open) { out += '</mark>'; open = false; }
+      out += escHtml(text[i]);
+    }
+    return out + (open ? '</mark>' : '');
+  }
+  /** Palabra más frecuente del texto que corresponde a un término (para mostrarla en un botón) */
+  function label(t) {
+    const nt = norm(t), V = vocab();
+    if (!nt.endsWith('*')) return V.has(nt) ? pretty(nt) : null;
+    const pre = nt.slice(0, -1); let best = null, bf = 0;
+    for (const [v, f] of V) if (v.startsWith(pre) && f > bf) { best = v; bf = f; }
+    return best && pretty(best);
+  }
+  /** Todo lo relacionado con una consulta: conceptos, términos, temas y palabras parecidas */
+  function expand(q) {
+    const cs = concepts(q);
+    const terms = [...new Set(cs.flatMap(c => c.terms))];
+    const topics = [...new Set(cs.map(c => c.topic).filter(Boolean))];
+    const ws = MB.Search.terms(q);
+    const sim = ws.length === 1 ? similar(ws[0]).map(pretty) : [];
+    const words = [...new Set(terms.map(label).filter(Boolean))].filter(w => !ws.includes(norm(w)));
+    return { concepts: cs.map(c => c.name), terms, topics, similar: sim, words };
+  }
+
+  MB.Concepts = { concepts, similar, searchTerms, highlight, label, expand, list: () => C.map(c => c[0]) };
 })(globalThis.MB);
 </script>
 <script>/* ===== 05-content.js ===== */
@@ -3121,12 +3338,23 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
     </div><div data-res style="margin-top:16px"></div>`;
     ['mode', 'testament', 'sort'].forEach(k => { $(`[data-o=${k}]`, body).value = st[k]; });
     const inp = $('[data-in]', body), res = $('[data-res]', body);
-    let shown = PAGE, last = null;
+    let shown = PAGE, last = null, X = null, relAll = null, relOn = false;
 
     function bookOptions(perBook) {
       const s = $('[data-o=book]', body);
       const ids = Object.keys(perBook || {}).map(Number).sort((a, b) => a - b);
       s.innerHTML = `<option value="">Todos los libros</option>` + ids.map(b => `<option value="${b}" ${String(b) === String(st.book) ? 'selected' : ''}>${esc(Bi.name(b))} (${perBook[b]})</option>`).join('');
+    }
+    function relatedBox(X, n, active) {
+      const T = C.load().topics;
+      const tops = X.topics.map(id => T.find(t => t.id === id)).filter(Boolean);
+      if (!X.words.length && !tops.length) return '';
+      return `<div class="card relbox" data-relbox style="margin-bottom:14px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><b>${icon('spark', 's')} Relacionado con «${esc(st.q)}»: ${esc(X.concepts.join(', '))}</b>
+        ${n ? `<button class="btn sm ${active ? '' : 'pri'}" data-rel="${active ? 0 : 1}">${active ? 'Ver solo «' + esc(st.q) + '»' : `Ver ${n.toLocaleString('es')} versículos relacionados`}</button>` : ''}</div>
+        ${X.words.length ? `<div class="chips" style="margin-top:10px">${X.words.slice(0, 14).map(w => `<button class="chip" data-s="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
+        ${tops.length ? `<div class="chips" style="margin-top:10px">${tops.map(t => `<a class="chip" style="text-decoration:none" href="#/temas/${t.id}">${icon(t.icon, 's')} Tema: ${esc(t.name)}</a>`).join('')}</div>` : ''}
+        <p class="tiny muted" style="margin:10px 0 0">Palabras con significado parecido en el lenguaje de la RV 1909. Es una ayuda de búsqueda de Mi Biblia, no parte del texto bíblico.</p></div>`;
     }
     function run(reset) {
       st.q = inp.value.trim();
@@ -3135,24 +3363,56 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
       if (!st.q) { res.innerHTML = ''; bookOptions({}); return; }
       if (S.terms(st.q).join('').length < 2) { res.innerHTML = '<p class="muted">Escribe al menos 2 letras.</p>'; return; }
       const t0 = performance.now();
-      const r = S.search(st.q, { mode: st.mode, whole: st.whole, testament: st.testament, book: st.book, sort: st.sort });
-      if (st.book !== '' && !r.perBook[st.book]) { st.book = ''; return run(reset); }
+      if (!X || X.q !== st.q) {
+        X = Object.assign(MB.Concepts.expand(st.q), { q: st.q }); relAll = null;
+        // Si la palabra no aparece como palabra completa (solo dentro de otras), mostrar primero lo relacionado
+        relOn = !!X.terms.length && !S.search(st.q, { mode: st.mode, whole: true }).total;
+      }
+      const opts = { mode: st.mode, whole: st.whole, testament: st.testament, book: '', sort: st.sort };
+      let r = S.search(st.q, opts), note = '', hl = (t) => S.highlight(t, r.phrase ? [r.phrase] : r.terms, esc);
+      // Frase o todas las palabras sin resultados: probar con cualquiera de las palabras
+      if (!r.total && st.mode !== 'any' && S.terms(st.q).length > 1) {
+        const r2 = S.search(st.q, Object.assign({}, opts, { mode: 'any' }));
+        if (r2.total) { r = r2; note = `No hay versículos con todas esas palabras juntas; se muestran los que tienen alguna de ellas.`; hl = t => S.highlight(t, r.terms, esc); }
+      }
+      const relKey = st.testament;
+      if (X.terms.length && (!relAll || relAll.k !== relKey)) relAll = { k: relKey, list: MB.Concepts.searchTerms(X.terms, { testament: st.testament }) };
+      const relN = relAll && X.terms.length ? relAll.list.length : 0;
+      let list = r.results, perBook = r.perBook, related = false;
+      if (relN && (relOn || !r.total)) {
+        related = true; list = relAll.list; perBook = {};
+        list.forEach(p => { const b = Bi.at(p)[0]; perBook[b] = (perBook[b] || 0) + 1; });
+        hl = t => MB.Concepts.highlight(t, X.terms.concat(S.terms(st.q)), esc);
+        if (!S.search(st.q, { mode: st.mode, whole: true }).total) note = `«${esc(st.q)}» no aparece como tal en la RV 1909. Te mostramos versículos con palabras de significado parecido.`;
+      } else if (!r.total && X.similar.length) {
+        const r3 = S.search(X.similar[0], Object.assign({}, opts, { mode: 'any', whole: false }));
+        if (r3.total) { r = r3; note = `No encontramos «${esc(st.q)}». Mostramos resultados de «${esc(X.similar[0])}».`; hl = t => S.highlight(t, r3.terms, esc); }
+        list = r.results; perBook = r.perBook;
+      }
+      if (st.book !== '' && !perBook[st.book]) st.book = '';
+      if (st.book !== '') list = list.filter(p => Bi.at(p)[0] === +st.book);
       last = r;
-      bookOptions(r.perBook);
+      bookOptions(perBook);
+      const total = list.length;
       const ms = Math.round(performance.now() - t0);
-      const totalAll = Object.values(r.perBook).reduce((a, b) => a + b, 0);
-      const ws = r.phrase ? [r.phrase] : r.terms;
-      const top = Object.entries(r.perBook).sort((a, b) => b[1] - a[1]).slice(0, 8);
-      res.innerHTML = `<div class="row" style="margin-bottom:10px"><b>${r.total.toLocaleString('es')} versículo${r.total === 1 ? '' : 's'}</b><span class="muted tiny">${st.book !== '' ? `en ${esc(Bi.name(+st.book))} (de ${totalAll.toLocaleString('es')} en total)` : ''} · ${ms} ms</span></div>
+      const totalAll = Object.values(perBook).reduce((a, b) => a + b, 0);
+      const top = Object.entries(perBook).sort((a, b) => b[1] - a[1]).slice(0, 8);
+      const T = C.load().topics;
+      const simChips = X.similar.length && !related ? `<div class="chips" style="margin-bottom:14px"><span class="tiny muted" style="align-self:center">¿Quisiste decir?</span>${X.similar.map(w => `<button class="chip" data-s="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : '';
+      res.innerHTML = `${note ? `<div class="notice" data-note style="margin-bottom:12px">${icon('info', 's')} <span>${note}</span></div>` : ''}
+        ${relatedBox(X, relN, related && r.total > 0)}
+        ${!r.total || !relN ? simChips : ''}
+        <div class="row" style="margin-bottom:10px"><b>${total.toLocaleString('es')} versículo${total === 1 ? '' : 's'}${related ? ' relacionados' : ''}</b><span class="muted tiny">${st.book !== '' ? `en ${esc(Bi.name(+st.book))} (de ${totalAll.toLocaleString('es')} en total)` : ''} · ${ms} ms</span></div>
         ${top.length > 1 && st.book === '' ? `<div class="chips" style="margin-bottom:14px">${top.map(([b, n]) => `<button class="chip" data-book="${b}">${esc(Bi.name(+b))} <small>${n}</small></button>`).join('')}</div>` : ''}
         ${st.book !== '' ? `<div class="chips" style="margin-bottom:14px"><button class="chip on" data-book="">${esc(Bi.name(+st.book))} ${icon('x', 's')}</button></div>` : ''}
-        <div class="list">${r.results.slice(0, shown).map(p => {
+        <div class="list" data-list>${list.slice(0, shown).map(p => {
           const [b, c, v] = Bi.at(p), k = Bi.key(b, c, v);
-          return `<div class="item"><div class="body clickable" data-k="${k}"><div class="ref">${esc(R.fmtVerse(b, c, v))}<span class="badge">${esc(Bi.name(b))} · cap. ${c} · v. ${v}</span></div><div class="txt">${S.highlight(Bi.text(b, c, v), ws, esc)}</div></div>
+          return `<div class="item"><div class="body clickable" data-k="${k}"><div class="ref">${esc(R.fmtVerse(b, c, v))}<span class="badge">${esc(Bi.name(b))} · cap. ${c} · v. ${v}</span></div><div class="txt">${hl(Bi.text(b, c, v))}</div></div>
             <div class="acts"><button class="iconbtn" data-say="${k}" aria-label="Escuchar" title="Escuchar">${icon('speaker', 's')}</button><button class="iconbtn" data-copy="${k}" aria-label="Copiar" title="Copiar">${icon('copy', 's')}</button></div></div>`;
         }).join('')}</div>
-        ${r.total > shown ? `<div style="text-align:center;margin-top:14px"><button class="btn" data-more>Mostrar más (${(r.total - shown).toLocaleString('es')} restantes)</button></div>` : ''}
-        ${!r.total ? `<div class="empty">${tint('search', 'amber')}<p>No se encontraron versículos. Prueba con «Cualquier palabra» o sin acentos.</p></div>` : ''}`;
+        ${total > shown ? `<div style="text-align:center;margin-top:14px"><button class="btn" data-more>Mostrar más (${(total - shown).toLocaleString('es')} restantes)</button></div>` : ''}
+        ${!total ? `<div class="empty">${tint('search', 'amber')}<p>No encontramos «${esc(st.q)}» ni palabras parecidas en la RV 1909. Prueba con otra palabra o explora un tema:</p></div>
+          <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${T.map(t => `<a class="topic-card" style="text-decoration:none;color:inherit" href="#/temas/${t.id}">${tint(t.icon, t.color, true)}<div><b>${esc(t.name)}</b><small>${t.passages.length} pasajes</small></div></a>`).join('')}</div>` : ''}`;
       if (reset) UI.addHistory('search', { label: st.q });
     }
     inp.onkeydown = e => { if (e.key === 'Enter') run(true); };
@@ -3167,6 +3427,7 @@ body.focus .rtool:hover,body.focus .rtool:focus-within{opacity:1}
       const s = e.target.closest('[data-s]'); if (s) { inp.value = s.dataset.s; return run(true); }
       const bk = e.target.closest('[data-book]'); if (bk) { st.book = bk.dataset.book; return run(true); }
       if (e.target.closest('[data-more]')) { shown += PAGE; return run(false); }
+      const rl = e.target.closest('[data-rel]'); if (rl) { relOn = rl.dataset.rel === '1'; st.book = ''; shown = PAGE; return run(false); }
       const k = e.target.closest('[data-k]');
       if (k) { const [b, c, v] = Bi.dec(+k.dataset.k); return UI.go('leer/' + Bi.name(b) + ' ' + c, { v, at: +k.dataset.k }); }
       const say = e.target.closest('[data-say]'); if (say) { const kk = +say.dataset.say; const [b, c] = Bi.dec(kk); MB.Player.play([kk], R.fmtVerse(...Bi.dec(kk)), { path: 'leer/' + Bi.name(b) + ' ' + c }); }

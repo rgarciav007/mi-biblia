@@ -141,12 +141,23 @@
     </div><div data-res style="margin-top:16px"></div>`;
     ['mode', 'testament', 'sort'].forEach(k => { $(`[data-o=${k}]`, body).value = st[k]; });
     const inp = $('[data-in]', body), res = $('[data-res]', body);
-    let shown = PAGE, last = null;
+    let shown = PAGE, last = null, X = null, relAll = null, relOn = false;
 
     function bookOptions(perBook) {
       const s = $('[data-o=book]', body);
       const ids = Object.keys(perBook || {}).map(Number).sort((a, b) => a - b);
       s.innerHTML = `<option value="">Todos los libros</option>` + ids.map(b => `<option value="${b}" ${String(b) === String(st.book) ? 'selected' : ''}>${esc(Bi.name(b))} (${perBook[b]})</option>`).join('');
+    }
+    function relatedBox(X, n, active) {
+      const T = C.load().topics;
+      const tops = X.topics.map(id => T.find(t => t.id === id)).filter(Boolean);
+      if (!X.words.length && !tops.length) return '';
+      return `<div class="card relbox" data-relbox style="margin-bottom:14px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><b>${icon('spark', 's')} Relacionado con «${esc(st.q)}»: ${esc(X.concepts.join(', '))}</b>
+        ${n ? `<button class="btn sm ${active ? '' : 'pri'}" data-rel="${active ? 0 : 1}">${active ? 'Ver solo «' + esc(st.q) + '»' : `Ver ${n.toLocaleString('es')} versículos relacionados`}</button>` : ''}</div>
+        ${X.words.length ? `<div class="chips" style="margin-top:10px">${X.words.slice(0, 14).map(w => `<button class="chip" data-s="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}
+        ${tops.length ? `<div class="chips" style="margin-top:10px">${tops.map(t => `<a class="chip" style="text-decoration:none" href="#/temas/${t.id}">${icon(t.icon, 's')} Tema: ${esc(t.name)}</a>`).join('')}</div>` : ''}
+        <p class="tiny muted" style="margin:10px 0 0">Palabras con significado parecido en el lenguaje de la RV 1909. Es una ayuda de búsqueda de Mi Biblia, no parte del texto bíblico.</p></div>`;
     }
     function run(reset) {
       st.q = inp.value.trim();
@@ -155,24 +166,56 @@
       if (!st.q) { res.innerHTML = ''; bookOptions({}); return; }
       if (S.terms(st.q).join('').length < 2) { res.innerHTML = '<p class="muted">Escribe al menos 2 letras.</p>'; return; }
       const t0 = performance.now();
-      const r = S.search(st.q, { mode: st.mode, whole: st.whole, testament: st.testament, book: st.book, sort: st.sort });
-      if (st.book !== '' && !r.perBook[st.book]) { st.book = ''; return run(reset); }
+      if (!X || X.q !== st.q) {
+        X = Object.assign(MB.Concepts.expand(st.q), { q: st.q }); relAll = null;
+        // Si la palabra no aparece como palabra completa (solo dentro de otras), mostrar primero lo relacionado
+        relOn = !!X.terms.length && !S.search(st.q, { mode: st.mode, whole: true }).total;
+      }
+      const opts = { mode: st.mode, whole: st.whole, testament: st.testament, book: '', sort: st.sort };
+      let r = S.search(st.q, opts), note = '', hl = (t) => S.highlight(t, r.phrase ? [r.phrase] : r.terms, esc);
+      // Frase o todas las palabras sin resultados: probar con cualquiera de las palabras
+      if (!r.total && st.mode !== 'any' && S.terms(st.q).length > 1) {
+        const r2 = S.search(st.q, Object.assign({}, opts, { mode: 'any' }));
+        if (r2.total) { r = r2; note = `No hay versículos con todas esas palabras juntas; se muestran los que tienen alguna de ellas.`; hl = t => S.highlight(t, r.terms, esc); }
+      }
+      const relKey = st.testament;
+      if (X.terms.length && (!relAll || relAll.k !== relKey)) relAll = { k: relKey, list: MB.Concepts.searchTerms(X.terms, { testament: st.testament }) };
+      const relN = relAll && X.terms.length ? relAll.list.length : 0;
+      let list = r.results, perBook = r.perBook, related = false;
+      if (relN && (relOn || !r.total)) {
+        related = true; list = relAll.list; perBook = {};
+        list.forEach(p => { const b = Bi.at(p)[0]; perBook[b] = (perBook[b] || 0) + 1; });
+        hl = t => MB.Concepts.highlight(t, X.terms.concat(S.terms(st.q)), esc);
+        if (!S.search(st.q, { mode: st.mode, whole: true }).total) note = `«${esc(st.q)}» no aparece como tal en la RV 1909. Te mostramos versículos con palabras de significado parecido.`;
+      } else if (!r.total && X.similar.length) {
+        const r3 = S.search(X.similar[0], Object.assign({}, opts, { mode: 'any', whole: false }));
+        if (r3.total) { r = r3; note = `No encontramos «${esc(st.q)}». Mostramos resultados de «${esc(X.similar[0])}».`; hl = t => S.highlight(t, r3.terms, esc); }
+        list = r.results; perBook = r.perBook;
+      }
+      if (st.book !== '' && !perBook[st.book]) st.book = '';
+      if (st.book !== '') list = list.filter(p => Bi.at(p)[0] === +st.book);
       last = r;
-      bookOptions(r.perBook);
+      bookOptions(perBook);
+      const total = list.length;
       const ms = Math.round(performance.now() - t0);
-      const totalAll = Object.values(r.perBook).reduce((a, b) => a + b, 0);
-      const ws = r.phrase ? [r.phrase] : r.terms;
-      const top = Object.entries(r.perBook).sort((a, b) => b[1] - a[1]).slice(0, 8);
-      res.innerHTML = `<div class="row" style="margin-bottom:10px"><b>${r.total.toLocaleString('es')} versículo${r.total === 1 ? '' : 's'}</b><span class="muted tiny">${st.book !== '' ? `en ${esc(Bi.name(+st.book))} (de ${totalAll.toLocaleString('es')} en total)` : ''} · ${ms} ms</span></div>
+      const totalAll = Object.values(perBook).reduce((a, b) => a + b, 0);
+      const top = Object.entries(perBook).sort((a, b) => b[1] - a[1]).slice(0, 8);
+      const T = C.load().topics;
+      const simChips = X.similar.length && !related ? `<div class="chips" style="margin-bottom:14px"><span class="tiny muted" style="align-self:center">¿Quisiste decir?</span>${X.similar.map(w => `<button class="chip" data-s="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : '';
+      res.innerHTML = `${note ? `<div class="notice" data-note style="margin-bottom:12px">${icon('info', 's')} <span>${note}</span></div>` : ''}
+        ${relatedBox(X, relN, related && r.total > 0)}
+        ${!r.total || !relN ? simChips : ''}
+        <div class="row" style="margin-bottom:10px"><b>${total.toLocaleString('es')} versículo${total === 1 ? '' : 's'}${related ? ' relacionados' : ''}</b><span class="muted tiny">${st.book !== '' ? `en ${esc(Bi.name(+st.book))} (de ${totalAll.toLocaleString('es')} en total)` : ''} · ${ms} ms</span></div>
         ${top.length > 1 && st.book === '' ? `<div class="chips" style="margin-bottom:14px">${top.map(([b, n]) => `<button class="chip" data-book="${b}">${esc(Bi.name(+b))} <small>${n}</small></button>`).join('')}</div>` : ''}
         ${st.book !== '' ? `<div class="chips" style="margin-bottom:14px"><button class="chip on" data-book="">${esc(Bi.name(+st.book))} ${icon('x', 's')}</button></div>` : ''}
-        <div class="list">${r.results.slice(0, shown).map(p => {
+        <div class="list" data-list>${list.slice(0, shown).map(p => {
           const [b, c, v] = Bi.at(p), k = Bi.key(b, c, v);
-          return `<div class="item"><div class="body clickable" data-k="${k}"><div class="ref">${esc(R.fmtVerse(b, c, v))}<span class="badge">${esc(Bi.name(b))} · cap. ${c} · v. ${v}</span></div><div class="txt">${S.highlight(Bi.text(b, c, v), ws, esc)}</div></div>
+          return `<div class="item"><div class="body clickable" data-k="${k}"><div class="ref">${esc(R.fmtVerse(b, c, v))}<span class="badge">${esc(Bi.name(b))} · cap. ${c} · v. ${v}</span></div><div class="txt">${hl(Bi.text(b, c, v))}</div></div>
             <div class="acts"><button class="iconbtn" data-say="${k}" aria-label="Escuchar" title="Escuchar">${icon('speaker', 's')}</button><button class="iconbtn" data-copy="${k}" aria-label="Copiar" title="Copiar">${icon('copy', 's')}</button></div></div>`;
         }).join('')}</div>
-        ${r.total > shown ? `<div style="text-align:center;margin-top:14px"><button class="btn" data-more>Mostrar más (${(r.total - shown).toLocaleString('es')} restantes)</button></div>` : ''}
-        ${!r.total ? `<div class="empty">${tint('search', 'amber')}<p>No se encontraron versículos. Prueba con «Cualquier palabra» o sin acentos.</p></div>` : ''}`;
+        ${total > shown ? `<div style="text-align:center;margin-top:14px"><button class="btn" data-more>Mostrar más (${(total - shown).toLocaleString('es')} restantes)</button></div>` : ''}
+        ${!total ? `<div class="empty">${tint('search', 'amber')}<p>No encontramos «${esc(st.q)}» ni palabras parecidas en la RV 1909. Prueba con otra palabra o explora un tema:</p></div>
+          <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">${T.map(t => `<a class="topic-card" style="text-decoration:none;color:inherit" href="#/temas/${t.id}">${tint(t.icon, t.color, true)}<div><b>${esc(t.name)}</b><small>${t.passages.length} pasajes</small></div></a>`).join('')}</div>` : ''}`;
       if (reset) UI.addHistory('search', { label: st.q });
     }
     inp.onkeydown = e => { if (e.key === 'Enter') run(true); };
@@ -187,6 +230,7 @@
       const s = e.target.closest('[data-s]'); if (s) { inp.value = s.dataset.s; return run(true); }
       const bk = e.target.closest('[data-book]'); if (bk) { st.book = bk.dataset.book; return run(true); }
       if (e.target.closest('[data-more]')) { shown += PAGE; return run(false); }
+      const rl = e.target.closest('[data-rel]'); if (rl) { relOn = rl.dataset.rel === '1'; st.book = ''; shown = PAGE; return run(false); }
       const k = e.target.closest('[data-k]');
       if (k) { const [b, c, v] = Bi.dec(+k.dataset.k); return UI.go('leer/' + Bi.name(b) + ' ' + c, { v, at: +k.dataset.k }); }
       const say = e.target.closest('[data-say]'); if (say) { const kk = +say.dataset.say; const [b, c] = Bi.dec(kk); MB.Player.play([kk], R.fmtVerse(...Bi.dec(kk)), { path: 'leer/' + Bi.name(b) + ' ' + c }); }

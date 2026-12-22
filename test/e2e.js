@@ -272,6 +272,22 @@ const FAKE_TTS = () => {
   await tp.screenshot({ path: '/home/user/work/shots/t1-tablet.png' });
   ok('11b. Tableta (820 px)', await tp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 
+  // 4i. Búsqueda por significado (palabras relacionadas)
+  await nav('#/buscar?tab=palabras&q=coraje'); await page.waitForTimeout(300);
+  await page.selectOption('[data-o=mode]', 'all'); await page.waitForTimeout(300);
+  const relq = await page.evaluate(() => ({ n: document.querySelectorAll('#view [data-list] .item').length, note: (document.querySelector('#view [data-note]') || {}).textContent || '', marks: [...document.querySelectorAll('#view [data-list] mark')].slice(0, 30).map(m => m.textContent.toLowerCase()), chips: [...document.querySelectorAll('#view [data-relbox] [data-s]')].map(c => c.textContent), topic: !!document.querySelector('#view [data-relbox] a[href="#/temas/paciencia"]') }));
+  ok('4i. «coraje» (no está en la RV 1909) muestra versículos de ira/enojo', relq.n > 0 && /no aparece/.test(relq.note) && relq.marks.some(m => /^(ira|enojo|furor|cólera)$/.test(m)) && relq.chips.includes("ira") && relq.topic, `${relq.n} mostrados; palabras: ${relq.chips.slice(0, 6).join(', ')}`);
+  await page.fill('[data-in]', 'enojo'); await page.press('[data-in]', 'Enter'); await page.waitForTimeout(250);
+  const r1 = await page.evaluate(() => [document.querySelectorAll('#view [data-list] .item').length, !!document.querySelector('#view [data-rel="1"]')]);
+  await page.click('#view [data-rel="1"]'); await page.waitForTimeout(250);
+  const r2 = await page.evaluate(() => [document.querySelectorAll('#view [data-list] mark').length, document.querySelector('#view [data-res] > .row b').textContent, [...document.querySelectorAll('#view [data-list] mark')].map(m => m.textContent.toLowerCase())]);
+  ok('4j. «enojo» ofrece ver versículos relacionados (ira, furor…)', r1[0] > 0 && r1[1] && /relacionados/.test(r2[1]) && r2[2].includes('ira'), r2[1]);
+  await page.fill('[data-in]', 'misericordai'); await page.press('[data-in]', 'Enter'); await page.waitForTimeout(250);
+  const r3 = await page.evaluate(() => [document.querySelectorAll('#view [data-list] .item').length, (document.querySelector('#view [data-note]') || {}).textContent || '']);
+  ok('4k. Palabra mal escrita sugiere la correcta', r3[0] > 0 && /misericordia/.test(r3[1]), r3[1].trim());
+  await page.fill('[data-in]', 'xqzwv'); await page.press('[data-in]', 'Enter'); await page.waitForTimeout(250);
+  ok('4l. Sin coincidencias, se ofrecen temas', await page.evaluate(() => document.querySelectorAll('#view [data-res] .topic-card').length >= 18));
+
   // 12. Errores
   ok('12. Sin errores de JavaScript', !errors.length, errors.slice(0, 5).join(' | ') || 'ninguno en escritorio, tableta ni teléfono');
   await browser.close();
